@@ -1,0 +1,68 @@
+trigger:
+  branches:
+    include:
+      - main
+      - master
+
+pr:
+  branches:
+    include:
+      - main
+      - master
+
+pool:
+  vmImage: windows-latest
+
+variables:
+  artifactName: web-app
+
+stages:
+  - stage: Build
+    displayName: Build and validate web app
+    jobs:
+      - job: BuildAndTest
+        displayName: Build and test
+        steps:
+          - checkout: self
+
+          - task: NodeTool@0
+            displayName: Use Node.js 20
+            inputs:
+              versionSpec: 20.x
+
+          - task: PowerShell@2
+            displayName: Validate required files
+            inputs:
+              filePath: scripts/validate-static-site.ps1
+              pwsh: true
+
+          - script: npm test
+            displayName: Run unit tests
+
+          - script: npm run build
+            displayName: Build static site
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish web app artifact
+            inputs:
+              targetPath: dist
+              artifact: web-app
+              publishLocation: pipeline
+
+  - stage: ReleasePreview
+    displayName: Release preview
+    dependsOn: Build
+    condition: succeeded()
+    jobs:
+      - deployment: Preview
+        displayName: Preview deployment
+        environment: dev
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - download: current
+                  artifact: web-app
+
+                - script: dir "$(Pipeline.Workspace)\web-app"
+                  displayName: Inspect published artifact
